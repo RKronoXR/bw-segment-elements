@@ -22,3 +22,15 @@ __pycache__/
 
 # System
 .DS_Store
+
+# Never upload raw or processed datasets unless explicitly approved
+data/raw/
+data/processed/
+data/annotations/
+data/yolo/
+*.png
+*.tif
+*.tiff
+*.jpg
+*.jpeg
+*.csv
