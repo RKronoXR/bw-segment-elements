@@ -1,20 +1,19 @@
-FROM pytorch/pytorch:2.3.1-cuda12.1-cudnn8-devel
+FROM nvidia/cuda:12.1.1-cudnn8-devel-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV FORCE_CUDA=1
 
 RUN apt-get update && apt-get install -y \
-    git wget curl ffmpeg libgl1 libglib2.0-0 \
-    build-essential ninja-build python3-dev \
+    python3 python3-pip python3-dev git wget curl ffmpeg libgl1 libglib2.0-0 \
+    build-essential ninja-build \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY requirements.txt .
 
-RUN python -m pip install --upgrade pip setuptools wheel
-RUN python -m pip install -r requirements.txt
-RUN python -m pip install 'git+https://github.com/facebookresearch/detectron2.git'
+RUN python3 -m pip install --upgrade pip setuptools wheel
+RUN python3 -m pip install -r requirements.txt
 
 COPY . .
 
