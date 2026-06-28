@@ -1,5 +1,4 @@
-torch
-torchvision
+ultralytics
 opencv-python
 pandas
 numpy
@@ -9,3 +8,5 @@ pycocotools
 fastapi
 uvicorn
 gradio
+pillow
+tifffile
