@@ -4,17 +4,17 @@ from ultralytics import YOLO
 EXPERIMENTS = [
     {
         "weights": "yolo11n-seg.pt",
-        "name": "yolo11n_seg_1024_b4_e100",
+        "name": "yolo11n_seg_1024_b4_e500",
         "imgsz": 1024,
         "batch": 4,
-        "epochs": 100,
+        "epochs": 500,
     },
     {
         "weights": "yolo11s-seg.pt",
-        "name": "yolo11s_seg_1024_b4_e100",
+        "name": "yolo11s_seg_1024_b4_e500",
         "imgsz": 1024,
         "batch": 4,
-        "epochs": 100,
+        "epochs": 500,
     },
 ]
 
@@ -32,10 +32,11 @@ def run_experiment(exp):
         workers=2,
         project="outputs/training",
         name=exp["name"],
-        patience=30,
+        patience=25,
         pretrained=True,
         plots=True,
         save=True,
+        save_period=10,
         val=True,
     )
 
