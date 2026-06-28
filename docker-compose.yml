@@ -1,0 +1,14 @@
+services:
+  bw-segment:
+    build: .
+    container_name: bw-segment-elements
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+    volumes:
+      - .:/app
+    ports:
+      - "7860:7860"
+      - "8000:8000"
+    stdin_open: true
+    tty: true
