@@ -11,7 +11,7 @@ def main():
         epochs=1,
         batch=2,
         device=0,
-        workers=2,
+        workers=0,
         project="outputs/training",
         name="smoke_yolo11n_seg",
         pretrained=True,

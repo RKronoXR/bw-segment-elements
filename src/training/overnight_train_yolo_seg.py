@@ -29,7 +29,7 @@ def run_experiment(exp):
         epochs=exp["epochs"],
         batch=exp["batch"],
         device=0,
-        workers=4,
+        workers=2,
         project="outputs/training",
         name=exp["name"],
         patience=30,
