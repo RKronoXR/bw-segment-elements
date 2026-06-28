@@ -1,0 +1,24 @@
+# Data
+data/raw/
+data/processed/
+data/annotations/
+
+# Outputs
+outputs/
+runs/
+checkpoints/
+*.pth
+*.pkl
+
+# Internal notes
+internal_docs/
+future_features.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# System
+.DS_Store
