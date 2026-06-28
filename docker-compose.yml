@@ -4,6 +4,7 @@ services:
     container_name: bw-segment-elements
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
+      - YOLO_CONFIG_DIR=/app/internal_docs/ultralytics_config
     volumes:
       - .:/app
     ports:
@@ -12,3 +13,4 @@ services:
     stdin_open: true
     tty: true
     gpus: all
+    shm_size: "16gb"
