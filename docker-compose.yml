@@ -2,7 +2,6 @@ services:
   bw-segment:
     build: .
     container_name: bw-segment-elements
-    runtime: nvidia
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
     volumes:
@@ -12,3 +11,4 @@ services:
       - "8000:8000"
     stdin_open: true
     tty: true
+    gpus: all
