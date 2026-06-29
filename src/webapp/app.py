@@ -3,6 +3,7 @@ import tempfile
 import json
 
 import cv2
+import tifffile
 import gradio as gr
 import numpy as np
 from ultralytics import YOLO
@@ -42,32 +43,40 @@ model = YOLO(MODEL_PATH)
 
 
 
-def load_image_file(image_path):
-    if image_path is None:
+def load_image_file(file_obj):
+    if file_obj is None:
         return None
 
-    image = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+    image_path = file_obj if isinstance(file_obj, str) else file_obj.name
+    suffix = Path(image_path).suffix.lower()
+
+    if suffix in [".tif", ".tiff"]:
+        image = tifffile.imread(image_path)
+    else:
+        image = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+
     if image is None:
         return None
 
-    if image.ndim == 3 and image.shape[2] == 4:
-        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
-    elif image.ndim == 3:
-        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        return image
+    if image.ndim == 3:
+        if image.shape[2] == 4:
+            image = cv2.cvtColor(image, cv2.COLOR_BGRA2RGB)
+        elif suffix in [".tif", ".tiff"]:
+            image = image[:, :, :3]
+        else:
+            image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        return image.astype("uint8")
 
     image = image.astype("float32")
-    min_val = float(image.min())
-    max_val = float(image.max())
 
-    if max_val > min_val:
-        image = 255.0 * (image - min_val) / (max_val - min_val)
+    low, high = np.percentile(image, [0.5, 99.5])
+    if high > low:
+        image = 255.0 * (image - low) / (high - low)
     else:
         image = image * 0
 
-    image = image.astype("uint8")
-    image_rgb = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
-    return image_rgb
+    image = np.clip(image, 0, 255).astype("uint8")
+    return cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
 
 
 def save_output(output_rgb):
@@ -188,7 +197,7 @@ with gr.Blocks(title="BW Segment Elements") as demo:
     prediction_state = gr.State(None)
 
     with gr.Row():
-        input_image = gr.Image(type="filepath", label="Upload bitewing")
+        input_image = gr.File(label="Upload bitewing", file_types=[".png", ".jpg", ".jpeg", ".tif", ".tiff"])
         output_image = gr.Image(type="numpy", label="Predicted contours")
 
     selected_classes = gr.CheckboxGroup(
