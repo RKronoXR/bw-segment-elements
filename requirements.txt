@@ -10,3 +10,4 @@ uvicorn
 gradio
 pillow
 tifffile
+gradio>=4.44.0
