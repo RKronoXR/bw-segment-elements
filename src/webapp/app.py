@@ -41,6 +41,35 @@ CLASS_COLORS = {
 model = YOLO(MODEL_PATH)
 
 
+
+def load_image_file(image_path):
+    if image_path is None:
+        return None
+
+    image = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+    if image is None:
+        return None
+
+    if image.ndim == 3 and image.shape[2] == 4:
+        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+    elif image.ndim == 3:
+        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        return image
+
+    image = image.astype("float32")
+    min_val = float(image.min())
+    max_val = float(image.max())
+
+    if max_val > min_val:
+        image = 255.0 * (image - min_val) / (max_val - min_val)
+    else:
+        image = image * 0
+
+    image = image.astype("uint8")
+    image_rgb = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+    return image_rgb
+
+
 def save_output(output_rgb):
     out_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
     cv2.imwrite(out_file.name, cv2.cvtColor(output_rgb, cv2.COLOR_RGB2BGR))
@@ -146,6 +175,7 @@ def draw_from_state(state, selected_classes, conf_threshold, show_labels):
 
 
 def process_uploaded_image(image, selected_classes, conf_threshold, show_labels):
+    image = load_image_file(image)
     state = run_model(image)
     output, image_file, contours_file = draw_from_state(state, selected_classes, conf_threshold, show_labels)
     return output, image_file, contours_file, state
@@ -158,7 +188,7 @@ with gr.Blocks(title="BW Segment Elements") as demo:
     prediction_state = gr.State(None)
 
     with gr.Row():
-        input_image = gr.Image(type="numpy", label="Upload bitewing")
+        input_image = gr.Image(type="filepath", label="Upload bitewing")
         output_image = gr.Image(type="numpy", label="Predicted contours")
 
     selected_classes = gr.CheckboxGroup(
