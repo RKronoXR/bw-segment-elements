@@ -26,6 +26,7 @@ CLASSES = [
     "Root Canal Filling",
     "Pulp Stone",
     "other",
+    "proximal_side",
 ]
 
 CLASS_TO_ID = {name: idx for idx, name in enumerate(CLASSES)}
@@ -46,6 +47,46 @@ def find_image(image_dir: Path, bitewing_id):
                 return path
 
     raise FileNotFoundError(f"No image found for bitewing {bitewing_id} in {image_dir}")
+
+
+def bbox_to_contour(row):
+    x1 = float(row["x1"])
+    y1 = float(row["y1"])
+    x2 = float(row["x2"])
+    y2 = float(row["y2"])
+    return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+
+
+def load_base_annotations(csv_path: Path) -> pd.DataFrame:
+    df = pd.read_csv(csv_path)
+    required = {"bitewing", "element", "contour"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"Missing columns in {csv_path}: {sorted(missing)}")
+    return df[["bitewing", "element", "contour"]].copy()
+
+
+def load_proximal_annotations(csv_path: Path | None) -> pd.DataFrame:
+    if csv_path is None:
+        return pd.DataFrame(columns=["bitewing", "element", "contour"])
+
+    df = pd.read_csv(csv_path)
+    required = {"bitewing", "x1", "y1", "x2", "y2"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"Missing columns in {csv_path}: {sorted(missing)}")
+
+    proximal_df = pd.DataFrame()
+    proximal_df["bitewing"] = df["bitewing"]
+    proximal_df["element"] = "proximal_side"
+    proximal_df["contour"] = df.apply(bbox_to_contour, axis=1).apply(str)
+    return proximal_df
+
+
+def load_annotations(base_csv: Path, proximal_csv: Path | None) -> pd.DataFrame:
+    base_df = load_base_annotations(base_csv)
+    proximal_df = load_proximal_annotations(proximal_csv)
+    return pd.concat([base_df, proximal_df], ignore_index=True)
 
 
 def normalize_contour(contour, width, height):
@@ -91,9 +132,7 @@ def write_yolo_label(rows, image_path, label_path):
     label_path.write_text("\n".join(lines))
 
 
-def convert_group(csv_path, image_dir, out_dir, split_name, image_ids):
-    df = pd.read_csv(csv_path)
-
+def convert_group(df, image_dir, out_dir, split_name, image_ids):
     for bitewing_id in image_ids:
         image_path = find_image(image_dir, bitewing_id)
         rows = df[df["bitewing"] == bitewing_id]
@@ -113,6 +152,8 @@ def main():
     parser.add_argument("--images100", required=True)
     parser.add_argument("--csv25", required=True)
     parser.add_argument("--images25", required=True)
+    parser.add_argument("--proximal_csv100", default=None)
+    parser.add_argument("--proximal_csv25", default=None)
     parser.add_argument("--out", default="data/yolo")
     parser.add_argument("--val_fraction", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
@@ -122,10 +163,12 @@ def main():
     images100 = Path(args.images100)
     csv25 = Path(args.csv25)
     images25 = Path(args.images25)
+    proximal_csv100 = Path(args.proximal_csv100) if args.proximal_csv100 else None
+    proximal_csv25 = Path(args.proximal_csv25) if args.proximal_csv25 else None
     out_dir = Path(args.out)
 
-    df100 = pd.read_csv(csv100)
-    df25 = pd.read_csv(csv25)
+    df100 = load_annotations(csv100, proximal_csv100)
+    df25 = load_annotations(csv25, proximal_csv25)
 
     ids100 = sorted(df100["bitewing"].unique().tolist())
     ids25 = sorted(df25["bitewing"].unique().tolist())
@@ -137,9 +180,9 @@ def main():
     val_ids = sorted(ids100[:n_val])
     train_ids = sorted(ids100[n_val:])
 
-    convert_group(csv100, images100, out_dir, "train", train_ids)
-    convert_group(csv100, images100, out_dir, "val", val_ids)
-    convert_group(csv25, images25, out_dir, "test", ids25)
+    convert_group(df100, images100, out_dir, "train", train_ids)
+    convert_group(df100, images100, out_dir, "val", val_ids)
+    convert_group(df25, images25, out_dir, "test", ids25)
 
     data_yaml = out_dir / "data.yaml"
     data_yaml.write_text(
