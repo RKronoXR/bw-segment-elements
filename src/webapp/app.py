@@ -47,29 +47,39 @@ def load_image_file(file_obj):
     if file_obj is None:
         return None
 
-    image_path = file_obj if isinstance(file_obj, str) else file_obj.name
+    if isinstance(file_obj, str):
+        image_path = file_obj
+    elif isinstance(file_obj, dict):
+        image_path = file_obj.get("path") or file_obj.get("name")
+    else:
+        image_path = getattr(file_obj, "name", None)
+
+    if image_path is None:
+        raise ValueError(f"Could not read uploaded file object: {type(file_obj)}")
+
+    image_path = str(image_path)
     suffix = Path(image_path).suffix.lower()
 
     if suffix in [".tif", ".tiff"]:
         image = tifffile.imread(image_path)
     else:
-        image = cv2.imread(str(image_path), cv2.IMREAD_UNCHANGED)
+        image = cv2.imread(image_path, cv2.IMREAD_UNCHANGED)
 
     if image is None:
-        return None
+        raise ValueError(f"Could not read image: {image_path}")
 
     if image.ndim == 3:
         if image.shape[2] == 4:
             image = cv2.cvtColor(image, cv2.COLOR_BGRA2RGB)
-        elif suffix in [".tif", ".tiff"]:
-            image = image[:, :, :3]
-        else:
+        elif suffix in [".png", ".jpg", ".jpeg"]:
             image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        else:
+            image = image[:, :, :3]
         return image.astype("uint8")
 
     image = image.astype("float32")
-
     low, high = np.percentile(image, [0.5, 99.5])
+
     if high > low:
         image = 255.0 * (image - low) / (high - low)
     else:
