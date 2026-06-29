@@ -1,5 +1,6 @@
 from pathlib import Path
 import tempfile
+import json
 
 import cv2
 import gradio as gr
@@ -43,6 +44,20 @@ model = YOLO(MODEL_PATH)
 def save_output(output_rgb):
     out_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
     cv2.imwrite(out_file.name, cv2.cvtColor(output_rgb, cv2.COLOR_RGB2BGR))
+    return out_file.name
+
+def save_contours_json(state, selected_classes, conf_threshold):
+    if state is None:
+        return None
+
+    filtered = []
+    for pred in state["predictions"]:
+        if pred["class_name"] in selected_classes and pred["score"] >= conf_threshold:
+            filtered.append(pred)
+
+    out_file = tempfile.NamedTemporaryFile(suffix=".json", delete=False, mode="w")
+    json.dump({"predictions": filtered}, out_file, indent=2)
+    out_file.close()
     return out_file.name
 
 
@@ -125,13 +140,15 @@ def draw_from_state(state, selected_classes, conf_threshold, show_labels):
             )
 
     output_rgb = cv2.cvtColor(output_bgr, cv2.COLOR_BGR2RGB)
-    return output_rgb, save_output(output_rgb)
+    image_file = save_output(output_rgb)
+    contours_file = save_contours_json(state, selected_classes, conf_threshold)
+    return output_rgb, image_file, contours_file
 
 
 def process_uploaded_image(image, selected_classes, conf_threshold, show_labels):
     state = run_model(image)
-    output, file_path = draw_from_state(state, selected_classes, conf_threshold, show_labels)
-    return output, file_path, state
+    output, image_file, contours_file = draw_from_state(state, selected_classes, conf_threshold, show_labels)
+    return output, image_file, contours_file, state
 
 
 with gr.Blocks(title="BW Segment Elements") as demo:
@@ -161,36 +178,38 @@ with gr.Blocks(title="BW Segment Elements") as demo:
         show_labels = gr.Checkbox(value=False, label="Show labels")
 
     run_button = gr.Button("Run segmentation again")
-    download_file = gr.File(label="Download result")
+    with gr.Row():
+        download_image = gr.File(label="Download image")
+        download_contours = gr.File(label="Download contours JSON")
 
     input_image.change(
         fn=process_uploaded_image,
         inputs=[input_image, selected_classes, conf_threshold, show_labels],
-        outputs=[output_image, download_file, prediction_state],
+        outputs=[output_image, download_image, download_contours, prediction_state],
     )
 
     selected_classes.change(
         fn=draw_from_state,
         inputs=[prediction_state, selected_classes, conf_threshold, show_labels],
-        outputs=[output_image, download_file],
+        outputs=[output_image, download_image, download_contours],
     )
 
     conf_threshold.change(
         fn=draw_from_state,
         inputs=[prediction_state, selected_classes, conf_threshold, show_labels],
-        outputs=[output_image, download_file],
+        outputs=[output_image, download_image, download_contours],
     )
 
     show_labels.change(
         fn=draw_from_state,
         inputs=[prediction_state, selected_classes, conf_threshold, show_labels],
-        outputs=[output_image, download_file],
+        outputs=[output_image, download_image, download_contours],
     )
 
     run_button.click(
         fn=process_uploaded_image,
         inputs=[input_image, selected_classes, conf_threshold, show_labels],
-        outputs=[output_image, download_file, prediction_state],
+        outputs=[output_image, download_image, download_contours, prediction_state],
     )
 
 
