@@ -179,8 +179,8 @@ with gr.Blocks(title="BW Segment Elements") as demo:
 
     run_button = gr.Button("Run segmentation again")
     with gr.Row():
-        download_image = gr.File(label="Download image")
-        download_contours = gr.File(label="Download contours JSON")
+        download_image = gr.DownloadButton(label="⬇️ Download image", value=None)
+        download_contours = gr.DownloadButton(label="⬇️ Download contours JSON", value=None)
 
     input_image.change(
         fn=process_uploaded_image,
