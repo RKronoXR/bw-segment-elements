@@ -40,11 +40,16 @@ CLASS_COLORS = {
 model = YOLO(MODEL_PATH)
 
 
-def predict(image, selected_classes, conf_threshold, show_labels):
-    if image is None:
-        return None, None
+def save_output(output_rgb):
+    out_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+    cv2.imwrite(out_file.name, cv2.cvtColor(output_rgb, cv2.COLOR_RGB2BGR))
+    return out_file.name
 
-    image_rgb = image.copy()
+
+def run_model(image_rgb):
+    if image_rgb is None:
+        return None
+
     image_bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
 
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
@@ -54,14 +59,13 @@ def predict(image, selected_classes, conf_threshold, show_labels):
     results = model.predict(
         source=tmp_path,
         imgsz=1024,
-        conf=conf_threshold,
+        conf=0.05,
         device=0,
         save=False,
         verbose=False,
     )
 
-    output = image_bgr.copy()
-    names = model.names
+    predictions = []
 
     for result in results:
         if result.masks is None:
@@ -72,41 +76,69 @@ def predict(image, selected_classes, conf_threshold, show_labels):
             result.boxes.cls.cpu().numpy(),
             result.boxes.conf.cpu().numpy(),
         ):
-            class_name = names[int(cls_id)]
+            class_name = model.names[int(cls_id)]
+            predictions.append({
+                "class_name": class_name,
+                "score": float(score),
+                "points": mask_xy.astype("int32").tolist(),
+            })
 
-            if class_name not in selected_classes:
-                continue
+    return {
+        "image": image_rgb.tolist(),
+        "predictions": predictions,
+    }
 
-            color = CLASS_COLORS.get(class_name, (0, 255, 0))
-            pts = mask_xy.astype("int32")
 
-            cv2.polylines(output, [pts], isClosed=True, color=color, thickness=2)
+def draw_from_state(state, selected_classes, conf_threshold, show_labels):
+    if state is None:
+        return None, None
 
-            if show_labels and len(pts) > 0:
-                x, y = pts[0]
-                label = f"{class_name} {score:.2f}"
-                cv2.putText(
-                    output,
-                    label,
-                    (int(x), int(y)),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.45,
-                    color,
-                    1,
-                    cv2.LINE_AA,
-                )
+    image_rgb = np.array(state["image"], dtype=np.uint8)
+    output_bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
 
-    output_rgb = cv2.cvtColor(output, cv2.COLOR_BGR2RGB)
+    for pred in state["predictions"]:
+        class_name = pred["class_name"]
+        score = pred["score"]
 
-    out_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
-    cv2.imwrite(out_file.name, cv2.cvtColor(output_rgb, cv2.COLOR_RGB2BGR))
+        if class_name not in selected_classes:
+            continue
 
-    return output_rgb, out_file.name
+        if score < conf_threshold:
+            continue
+
+        pts = np.array(pred["points"], dtype=np.int32)
+        color = CLASS_COLORS.get(class_name, (0, 255, 0))
+
+        cv2.polylines(output_bgr, [pts], isClosed=True, color=color, thickness=2)
+
+        if show_labels and len(pts) > 0:
+            x, y = pts[0]
+            cv2.putText(
+                output_bgr,
+                f"{class_name} {score:.2f}",
+                (int(x), int(y)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.45,
+                color,
+                1,
+                cv2.LINE_AA,
+            )
+
+    output_rgb = cv2.cvtColor(output_bgr, cv2.COLOR_BGR2RGB)
+    return output_rgb, save_output(output_rgb)
+
+
+def process_uploaded_image(image, selected_classes, conf_threshold, show_labels):
+    state = run_model(image)
+    output, file_path = draw_from_state(state, selected_classes, conf_threshold, show_labels)
+    return output, file_path, state
 
 
 with gr.Blocks(title="BW Segment Elements") as demo:
     gr.Markdown("# Bitewing Element Segmentation")
     gr.Markdown("Upload a bitewing radiograph, select classes, and visualize predicted contours.")
+
+    prediction_state = gr.State(None)
 
     with gr.Row():
         input_image = gr.Image(type="numpy", label="Upload bitewing")
@@ -128,13 +160,37 @@ with gr.Blocks(title="BW Segment Elements") as demo:
         )
         show_labels = gr.Checkbox(value=False, label="Show labels")
 
-    run_button = gr.Button("Run segmentation")
+    run_button = gr.Button("Run segmentation again")
     download_file = gr.File(label="Download result")
 
-    run_button.click(
-        fn=predict,
+    input_image.change(
+        fn=process_uploaded_image,
         inputs=[input_image, selected_classes, conf_threshold, show_labels],
+        outputs=[output_image, download_file, prediction_state],
+    )
+
+    selected_classes.change(
+        fn=draw_from_state,
+        inputs=[prediction_state, selected_classes, conf_threshold, show_labels],
         outputs=[output_image, download_file],
+    )
+
+    conf_threshold.change(
+        fn=draw_from_state,
+        inputs=[prediction_state, selected_classes, conf_threshold, show_labels],
+        outputs=[output_image, download_file],
+    )
+
+    show_labels.change(
+        fn=draw_from_state,
+        inputs=[prediction_state, selected_classes, conf_threshold, show_labels],
+        outputs=[output_image, download_file],
+    )
+
+    run_button.click(
+        fn=process_uploaded_image,
+        inputs=[input_image, selected_classes, conf_threshold, show_labels],
+        outputs=[output_image, download_file, prediction_state],
     )
 
 
