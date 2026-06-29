@@ -3,9 +3,9 @@ import tempfile
 import json
 
 import cv2
-import tifffile
 import gradio as gr
 import numpy as np
+import tifffile
 from ultralytics import YOLO
 
 
@@ -42,58 +42,40 @@ CLASS_COLORS = {
 model = YOLO(MODEL_PATH)
 
 
-
-def load_image_file(file_obj):
+def get_file_path(file_obj):
     if file_obj is None:
         return None
-
-    print("DEBUG file_obj type:", type(file_obj), flush=True)
-    print("DEBUG file_obj:", file_obj, flush=True)
-
     if isinstance(file_obj, str):
-        image_path = file_obj
-    elif isinstance(file_obj, dict):
-        image_path = file_obj.get("path") or file_obj.get("name")
-    else:
-        image_path = getattr(file_obj, "name", None) or getattr(file_obj, "path", None)
+        return file_obj
+    if isinstance(file_obj, dict):
+        return file_obj.get("path") or file_obj.get("name")
+    return getattr(file_obj, "name", None) or getattr(file_obj, "path", None)
 
+
+def load_image_file(file_obj):
+    image_path = get_file_path(file_obj)
     if image_path is None:
-        raise ValueError(f"Could not get path from uploaded file object: {type(file_obj)}")
+        return None
 
     image_path = str(image_path)
-    suffix = Path(image_path).suffix.lower()
-    print("DEBUG image_path:", image_path, flush=True)
-    print("DEBUG suffix:", suffix, flush=True)
 
     image = None
-
-    # Try TIFF reader first. This also works when Gradio temp path lost the .tiff suffix.
     try:
         image = tifffile.imread(image_path)
-        print("DEBUG read with tifffile:", image.shape, image.dtype, flush=True)
-    except Exception as e:
-        print("DEBUG tifffile failed:", repr(e), flush=True)
-
-    # Fallback for PNG/JPG.
-    if image is None:
+    except Exception:
         image = cv2.imread(image_path, cv2.IMREAD_UNCHANGED)
-        if image is None:
-            raise ValueError(f"Could not read image with tifffile or cv2: {image_path}")
-        print("DEBUG read with cv2:", image.shape, image.dtype, flush=True)
+
+    if image is None:
+        raise ValueError(f"Could not read image: {image_path}")
 
     if image.ndim == 3:
-        if image.shape[2] == 4:
-            image = cv2.cvtColor(image, cv2.COLOR_BGRA2RGB)
-        elif suffix in [".png", ".jpg", ".jpeg"]:
-            image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        else:
-            image = image[:, :, :3]
-            image = image.astype("float32")
-            low, high = np.percentile(image, [0.5, 99.5])
-            if high > low:
-                image = 255.0 * (image - low) / (high - low)
-            image = np.clip(image, 0, 255).astype("uint8")
-        return image.astype("uint8")
+        image = image[:, :, :3]
+        image = image.astype("float32")
+        low, high = np.percentile(image, [0.5, 99.5])
+        if high > low:
+            image = 255.0 * (image - low) / (high - low)
+        image = np.clip(image, 0, 255).astype("uint8")
+        return image
 
     image = image.astype("float32")
     low, high = np.percentile(image, [0.5, 99.5])
@@ -111,6 +93,7 @@ def save_output(output_rgb):
     out_file = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
     cv2.imwrite(out_file.name, cv2.cvtColor(output_rgb, cv2.COLOR_RGB2BGR))
     return out_file.name
+
 
 def save_contours_json(state, selected_classes, conf_threshold):
     if state is None:
@@ -172,7 +155,7 @@ def run_model(image_rgb):
 
 def draw_from_state(state, selected_classes, conf_threshold, show_labels):
     if state is None:
-        return None, None
+        return None, None, None
 
     image_rgb = np.array(state["image"], dtype=np.uint8)
     output_bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
@@ -183,7 +166,6 @@ def draw_from_state(state, selected_classes, conf_threshold, show_labels):
 
         if class_name not in selected_classes:
             continue
-
         if score < conf_threshold:
             continue
 
@@ -208,14 +190,20 @@ def draw_from_state(state, selected_classes, conf_threshold, show_labels):
     output_rgb = cv2.cvtColor(output_bgr, cv2.COLOR_BGR2RGB)
     image_file = save_output(output_rgb)
     contours_file = save_contours_json(state, selected_classes, conf_threshold)
+
     return output_rgb, image_file, contours_file
 
 
-def process_uploaded_image(image, selected_classes, conf_threshold, show_labels):
-    image = load_image_file(image)
-    state = run_model(image)
-    output, image_file, contours_file = draw_from_state(state, selected_classes, conf_threshold, show_labels)
-    return output, image_file, contours_file, state
+def process_uploaded_image(file_obj, selected_classes, conf_threshold, show_labels):
+    image_rgb = load_image_file(file_obj)
+    state = run_model(image_rgb)
+    output_rgb, image_file, contours_file = draw_from_state(
+        state,
+        selected_classes,
+        conf_threshold,
+        show_labels,
+    )
+    return image_rgb, output_rgb, image_file, contours_file, state
 
 
 with gr.Blocks(title="BW Segment Elements") as demo:
@@ -224,8 +212,13 @@ with gr.Blocks(title="BW Segment Elements") as demo:
 
     prediction_state = gr.State(None)
 
+    input_file = gr.File(
+        label="Upload bitewing",
+        file_types=[".png", ".jpg", ".jpeg", ".tif", ".tiff"],
+    )
+
     with gr.Row():
-        input_image = gr.File(label="Upload bitewing", file_types=[".png", ".jpg", ".jpeg", ".tif", ".tiff"])
+        original_image = gr.Image(type="numpy", label="Original bitewing")
         output_image = gr.Image(type="numpy", label="Predicted contours")
 
     selected_classes = gr.CheckboxGroup(
@@ -245,14 +238,15 @@ with gr.Blocks(title="BW Segment Elements") as demo:
         show_labels = gr.Checkbox(value=False, label="Show labels")
 
     run_button = gr.Button("Run segmentation again")
+
     with gr.Row():
         download_image = gr.DownloadButton(label="⬇️ Download image", value=None)
         download_contours = gr.DownloadButton(label="⬇️ Download contours JSON", value=None)
 
-    input_image.change(
+    input_file.change(
         fn=process_uploaded_image,
-        inputs=[input_image, selected_classes, conf_threshold, show_labels],
-        outputs=[output_image, download_image, download_contours, prediction_state],
+        inputs=[input_file, selected_classes, conf_threshold, show_labels],
+        outputs=[original_image, output_image, download_image, download_contours, prediction_state],
     )
 
     selected_classes.change(
@@ -275,8 +269,8 @@ with gr.Blocks(title="BW Segment Elements") as demo:
 
     run_button.click(
         fn=process_uploaded_image,
-        inputs=[input_image, selected_classes, conf_threshold, show_labels],
-        outputs=[output_image, download_image, download_contours, prediction_state],
+        inputs=[input_file, selected_classes, conf_threshold, show_labels],
+        outputs=[original_image, output_image, download_image, download_contours, prediction_state],
     )
 
 
