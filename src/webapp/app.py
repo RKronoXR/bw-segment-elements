@@ -47,26 +47,39 @@ def load_image_file(file_obj):
     if file_obj is None:
         return None
 
+    print("DEBUG file_obj type:", type(file_obj), flush=True)
+    print("DEBUG file_obj:", file_obj, flush=True)
+
     if isinstance(file_obj, str):
         image_path = file_obj
     elif isinstance(file_obj, dict):
         image_path = file_obj.get("path") or file_obj.get("name")
     else:
-        image_path = getattr(file_obj, "name", None)
+        image_path = getattr(file_obj, "name", None) or getattr(file_obj, "path", None)
 
     if image_path is None:
-        raise ValueError(f"Could not read uploaded file object: {type(file_obj)}")
+        raise ValueError(f"Could not get path from uploaded file object: {type(file_obj)}")
 
     image_path = str(image_path)
     suffix = Path(image_path).suffix.lower()
+    print("DEBUG image_path:", image_path, flush=True)
+    print("DEBUG suffix:", suffix, flush=True)
 
-    if suffix in [".tif", ".tiff"]:
+    image = None
+
+    # Try TIFF reader first. This also works when Gradio temp path lost the .tiff suffix.
+    try:
         image = tifffile.imread(image_path)
-    else:
-        image = cv2.imread(image_path, cv2.IMREAD_UNCHANGED)
+        print("DEBUG read with tifffile:", image.shape, image.dtype, flush=True)
+    except Exception as e:
+        print("DEBUG tifffile failed:", repr(e), flush=True)
 
+    # Fallback for PNG/JPG.
     if image is None:
-        raise ValueError(f"Could not read image: {image_path}")
+        image = cv2.imread(image_path, cv2.IMREAD_UNCHANGED)
+        if image is None:
+            raise ValueError(f"Could not read image with tifffile or cv2: {image_path}")
+        print("DEBUG read with cv2:", image.shape, image.dtype, flush=True)
 
     if image.ndim == 3:
         if image.shape[2] == 4:
@@ -75,6 +88,11 @@ def load_image_file(file_obj):
             image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         else:
             image = image[:, :, :3]
+            image = image.astype("float32")
+            low, high = np.percentile(image, [0.5, 99.5])
+            if high > low:
+                image = 255.0 * (image - low) / (high - low)
+            image = np.clip(image, 0, 255).astype("uint8")
         return image.astype("uint8")
 
     image = image.astype("float32")
