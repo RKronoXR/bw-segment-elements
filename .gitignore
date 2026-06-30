@@ -34,3 +34,11 @@ data/yolo/
 *.jpg
 *.jpeg
 *.csv
+
+# Additional generated/local assets
+data/external/
+data/yolo_with_proximal_sides/
+logs/
+*.pt
+*.onnx
+*.engine

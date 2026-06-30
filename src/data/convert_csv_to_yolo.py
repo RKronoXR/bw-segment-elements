@@ -186,7 +186,7 @@ def main():
 
     data_yaml = out_dir / "data.yaml"
     data_yaml.write_text(
-        "path: data/yolo\n"
+        f"path: {out_dir}\n"
         "train: images/train\n"
         "val: images/val\n"
         "test: images/test\n\n"

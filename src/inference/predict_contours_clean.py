@@ -1,17 +1,9 @@
+import argparse
 from pathlib import Path
+
 import cv2
 from ultralytics import YOLO
 
-
-MODEL_PATH = "runs/segment/runs/segment/outputs/training_round3/yolo11m_1024_b16_lightaug_e500/weights/best.pt"
-SOURCE_DIR = Path("data/yolo/images/test")
-OUT_DIR = Path("runs/segment/outputs/predict_contours_clean/yolo11m_1024_b16_test")
-OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-CONF = 0.40
-IMG_SIZE = 1024
-SHOW_TEXT = False
-THICKNESS = 2
 
 CLASS_COLORS = {
     "Caries": (0, 0, 255),
@@ -25,17 +17,37 @@ CLASS_COLORS = {
     "Root Canal Filling": (0, 215, 255),
     "Pulp Stone": (128, 0, 128),
     "other": (200, 200, 200),
+    "proximal_side": (255, 255, 255),
 }
 
 
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--weights", required=True)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--imgsz", type=int, default=1280)
+    parser.add_argument("--conf", type=float, default=0.40)
+    parser.add_argument("--device", default="0")
+    parser.add_argument("--show_text", action="store_true")
+    parser.add_argument("--only_class", default=None)
+    parser.add_argument("--thickness", type=int, default=2)
+    return parser.parse_args()
+
+
 def main():
-    model = YOLO(MODEL_PATH)
+    args = parse_args()
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    model = YOLO(args.weights)
 
     results = model.predict(
-        source=str(SOURCE_DIR),
-        imgsz=IMG_SIZE,
-        conf=CONF,
-        device=0,
+        source=args.source,
+        imgsz=args.imgsz,
+        conf=args.conf,
+        device=args.device,
         save=False,
         verbose=True,
     )
@@ -54,12 +66,14 @@ def main():
                 result.boxes.conf.cpu().numpy(),
             ):
                 class_name = names[int(cls_id)]
+                if args.only_class is not None and class_name != args.only_class:
+                    continue
                 color = CLASS_COLORS.get(class_name, (0, 255, 0))
 
                 pts = mask_xy.astype("int32")
-                cv2.polylines(image, [pts], isClosed=True, color=color, thickness=THICKNESS)
+                cv2.polylines(image, [pts], isClosed=True, color=color, thickness=args.thickness)
 
-                if SHOW_TEXT:
+                if args.show_text:
                     x, y = pts[0]
                     label = f"{class_name} {conf:.2f}"
                     cv2.putText(
@@ -73,10 +87,10 @@ def main():
                         cv2.LINE_AA,
                     )
 
-        out_path = OUT_DIR / Path(result.path).name
+        out_path = out_dir / Path(result.path).name
         cv2.imwrite(str(out_path), image)
 
-    print(f"Saved clean contour predictions to: {OUT_DIR}")
+    print(f"Saved clean contour predictions to: {out_dir}")
 
 
 if __name__ == "__main__":
